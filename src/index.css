@@ -8,7 +8,12 @@
   --text-dark: #111827;
   --text-light: #f3f4f6;
   --white: #ffffff;
+  /* src/index.css */
+
+  --navbar-height: 70px; /* Inspect your <header> in DevTools and put its exact px height here */
 }
+
+
 
 body {
   margin: 0;

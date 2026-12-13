@@ -14,8 +14,20 @@
     .dashboard-hero {
     padding: 6rem 5rem 4rem 5rem;
     text-align: center;
-    background-color: var(--bg-dark);
+    background-color: var(--navy-primary);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+    position: relative;
+    background-size: cover;
+    background-position: center;
+    width: 100%;
+    height: calc(100vh - 80px); /* Change 80px to match your navbar height */
+    min-height: 550px;          /* Prevents crushing on very short screens */
+    padding: 0 5rem;            /* Vertical centering is handled by flexbox */
+    box-sizing: border-box;
+    color: var(--white);
+    display: flex;
+    align-items: center;
     }
 
     .dashboard-hero-content {

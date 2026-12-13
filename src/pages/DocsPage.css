@@ -39,6 +39,14 @@
     padding: 10rem 5rem;
     text-align: center;
     color: var(--white);
+
+    width: 100%;
+    height: calc(100vh - 70px); /* Change 80px to match your navbar height */
+    min-height: 550px;          /* Prevents crushing on very short screens */ 
+    box-sizing: border-box;
+    color: var(--white);
+    display: flex;
+    align-items: center;
     }
 
     .hero-overlay {

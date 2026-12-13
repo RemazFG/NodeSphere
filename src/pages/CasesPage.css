@@ -34,6 +34,13 @@
     background-position: center;
     padding: 10rem 5rem;
     text-align: center;
+    width: 100%;
+    height: calc(100vh - 70px); /* Change 70px to match your navbar height */
+    min-height: 550px;          /* Prevents crushing on very short screens */         /* Vertical centering is handled by flexbox */
+    box-sizing: border-box;
+    color: var(--white);
+    display: flex;
+    align-items: center;
     }
 
     .cases-hero-content {
