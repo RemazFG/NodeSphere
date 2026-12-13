@@ -40,6 +40,14 @@ export default function AppLayout({ children }) {
             ))}
             </nav>
 
+            {/* Add this inside <aside className="app-sidebar"> right above .sidebar-user-profile */}
+            <div className="sidebar-back-link">
+            <Link to="/sandbox" className="nav-item back-to-site-btn">
+                <span className="nav-icon">←</span>
+                Back to Website
+            </Link>
+            </div>
+            
             <div className="sidebar-user-profile">
             <div className="profile-avatar-blue">A</div>
             <div className="profile-info">
