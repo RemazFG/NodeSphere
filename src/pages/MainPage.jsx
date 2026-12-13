@@ -40,7 +40,7 @@ export default function MainPage() {
             {/* =========================================
                 SECTION 2: BUILT FOR SCALE
             ========================================= */}
-            <section className="scale-section">
+            <section id="scale" className="scale-section">
                 <div className="scale-header">
                     <span className="scale-tag">Core</span>
                     <h2>Built for scale</h2>
@@ -82,7 +82,7 @@ export default function MainPage() {
             {/* =========================================
                 SECTION 3: FIELD DASHBOARD
             ========================================= */}
-            <section className="field-section">
+            <section id="field" className="field-section">
                 <div className="field-content">
                     <span className="section-tag">Field</span>
                     <h2>One dashboard for the office and the truck</h2>
@@ -114,7 +114,7 @@ export default function MainPage() {
             {/* =========================================
                 SECTION 4: ABOUT
             ========================================= */}
-            <section className="about-section">
+            <section id="about" className="about-section">
                 <div className="about-content">
                     <span className="section-tag">Tagline</span>
                     <h2>About NodeSphere</h2>
@@ -131,7 +131,7 @@ export default function MainPage() {
             {/* =========================================
                 SECTION 5: CONTACT US
             ========================================= */}
-            <section className="contact-section">
+            <section id="contact" className="contact-section">
                 <div className="contact-info">
                     <span className="section-tag" style={{color: '#fff'}}>Contact</span>
                     <h2>Contact us</h2>
