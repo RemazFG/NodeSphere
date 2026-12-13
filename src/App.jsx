@@ -1,5 +1,7 @@
-// src/App.jsx
+// react-router-dom imports
 import { Route, Routes, useLocation } from 'react-router-dom';
+
+// pages and components imports 
 import Header from './components/Header';
 import Footer from './components/Footer';
 import MainPage from './pages/MainPage';
@@ -8,11 +10,16 @@ import DocsPage from './pages/DocsPage';
 import CasesPage from './pages/CasesPage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
-
 import AppLayout from './components/AppLayout';
+
+//pages for the authenticated app routes
 import OverviewDashboard from './pages/app/OverviewDashboard';
-import PlaceholderPage from './pages/PlaceholderPage'; 
 import DevicesPage from './pages/app/DevicesPage';
+import AnalyticsPage from './pages/app/AnalyticsPage';
+import AutomationPage from './pages/app/AutomationPage';
+import AlertsPage from './pages/app/AlertsPage';
+import UsersPage from './pages/app/UsersPage';
+import SettingsPage from './pages/app/SettingsPage';
 
 import './index.css';
 
@@ -36,14 +43,14 @@ export default function App() {
         {/* Authenticated App Routes */}
         <Route path="/app/overview" element={<AppLayout><OverviewDashboard /></AppLayout>} />
         <Route path="/app/devices" element={<AppLayout><DevicesPage /></AppLayout>} />
+        <Route path="/app/overview" element={<AppLayout><OverviewDashboard /></AppLayout>} />
+        <Route path="/app/devices" element={<AppLayout><DevicesPage /></AppLayout>} />
+        <Route path="/app/analytics" element={<AppLayout><AnalyticsPage /></AppLayout>} />
+        <Route path="/app/automation" element={<AppLayout><AutomationPage /></AppLayout>} />
+        <Route path="/app/alerts" element={<AppLayout><AlertsPage /></AppLayout>} />
+        <Route path="/app/users" element={<AppLayout><UsersPage /></AppLayout>} />
+        <Route path="/app/settings" element={<AppLayout><SettingsPage /></AppLayout>} />
         
-        {/* 2. Add the missing routes using the Placeholder */}
-        <Route path="/app/devices" element={<AppLayout><PlaceholderPage title="Devices Management" /></AppLayout>} />
-        <Route path="/app/analytics" element={<AppLayout><PlaceholderPage title="Analytics & Reports" /></AppLayout>} />
-        <Route path="/app/automation" element={<AppLayout><PlaceholderPage title="Automation Rules" /></AppLayout>} />
-        <Route path="/app/alerts" element={<AppLayout><PlaceholderPage title="System Alerts" /></AppLayout>} />
-        <Route path="/app/users" element={<AppLayout><PlaceholderPage title="User Access Control" /></AppLayout>} />
-        <Route path="/app/settings" element={<AppLayout><PlaceholderPage title="Platform Settings" /></AppLayout>} />
       </Routes>
 
       {!isAppRoute && <Footer />}
