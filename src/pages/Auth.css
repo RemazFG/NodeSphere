@@ -71,6 +71,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    background-color: rgb(236, 239, 241);
     }
 
     .auth-form-box {
