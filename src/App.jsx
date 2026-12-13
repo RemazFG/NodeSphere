@@ -10,8 +10,9 @@ import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 
 import AppLayout from './components/AppLayout';
-import OverviewDashboard from './pages/OverviewDashboard';
+import OverviewDashboard from './pages/app/OverviewDashboard';
 import PlaceholderPage from './pages/PlaceholderPage'; 
+import DevicesPage from './pages/app/DevicesPage';
 
 import './index.css';
 
@@ -34,6 +35,7 @@ export default function App() {
         
         {/* Authenticated App Routes */}
         <Route path="/app/overview" element={<AppLayout><OverviewDashboard /></AppLayout>} />
+        <Route path="/app/devices" element={<AppLayout><DevicesPage /></AppLayout>} />
         
         {/* 2. Add the missing routes using the Placeholder */}
         <Route path="/app/devices" element={<AppLayout><PlaceholderPage title="Devices Management" /></AppLayout>} />
