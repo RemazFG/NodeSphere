@@ -1,18 +1,38 @@
 // src/pages/app/DevicesPage.jsx
-import { useState } from 'react';
-import './AppPages.css';
+import { useCallback, useEffect, useState } from 'react';
+import {
+    createDevice,
+    deleteDeviceById,
+    fetchDevices,
+}   from '../../services/devicesApi';
+    import './AppPages.css';
 
-const initialDevices = [
-    { id: 'ND-001', name: 'iot-gateway-001', type: 'Gateway', location: 'Building A', status: 'Online', signal: '98%', firmware: 'v2.4.1', lastSeen: 'just now' },
-    { id: 'ND-042', name: 'sensor-hub-042', type: 'Hub', location: 'Floor 3', status: 'Online', signal: '92%', firmware: 'v2.4.1', lastSeen: '2s ago' },
-    { id: 'ND-018', name: 'edge-unit-018', type: 'Edge', location: 'Warehouse', status: 'Warning', signal: '67%', firmware: 'v2.3.8', lastSeen: '8s ago' },
-    { id: 'ND-009', name: 'field-ctrl-009', type: 'Controller', location: 'Zone B', status: 'Online', signal: '85%', firmware: 'v2.4.0', lastSeen: '12s ago' },
-    { id: 'ND-005', name: 'monitor-v3-005', type: 'Monitor', location: 'Server Rm', status: 'Online', signal: '100%', firmware: 'v2.4.1', lastSeen: '30s ago' },
-    { id: 'ND-077', name: 'pump-sensor-077', type: 'Sensor', location: 'Site C - North', status: 'Offline', signal: '0%', firmware: 'v2.2.0', lastSeen: '2h ago' },
-    ];
+    function formatLastSeen(timestamp) {
+        if (!timestamp) return 'Never';
+        const parsed = new Date(timestamp);
+        if (Number.isNaN(parsed.getTime())) return String(timestamp);
+
+        const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+        if (diffSeconds < 5) return 'just now';
+        if (diffSeconds < 60) return `${diffSeconds}s ago`;
+
+        const diffMinutes = Math.floor(diffSeconds / 60);
+        if (diffMinutes < 60) return `${diffMinutes}m ago`;
+
+        const diffHours = Math.floor(diffMinutes / 60);
+        if (diffHours < 24) return `${diffHours}h ago`;
+
+        return parsed.toLocaleDateString();
+    }
 
     export default function DevicesPage() {
-    const [devices, setDevices] = useState(initialDevices);
+    const [devices, setDevices] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [deletingId, setDeletingId] = useState(null);
+    const [createdKeyNotice, setCreatedKeyNotice] = useState(null);
+
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState('All');
     const [showModal, setShowModal] = useState(false);
@@ -22,40 +42,87 @@ const initialDevices = [
         name: '',
         type: 'Sensor',
         location: '',
+        firmware: 'v2.4.1',
     });
 
+    const loadDevices = useCallback(async (isBackgroundPoll = false) => {
+        try {
+        if (!isBackgroundPoll) setLoading(true);
+        const rows = await fetchDevices();
+        setDevices(rows);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Unable to load devices from API');
+        } finally {
+        if (!isBackgroundPoll) setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadDevices(false);
+
+        const intervalId = setInterval(() => {
+        loadDevices(true);
+        }, 5000);
+
+        return () => clearInterval(intervalId);
+    }, [loadDevices]);
+
     const filteredDevices = devices.filter((device) => {
+        const code = (device.device_code || '').toLowerCase();
+        const name = (device.name || '').toLowerCase();
+        const location = (device.location || '').toLowerCase();
+        const term = searchTerm.toLowerCase();
+
         const matchesSearch =
-        device.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        device.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        device.id.toLowerCase().includes(searchTerm.toLowerCase());
+        name.includes(term) || location.includes(term) || code.includes(term);
 
         const matchesStatus = statusFilter === 'All' || device.status === statusFilter;
         return matchesSearch && matchesStatus;
     });
 
-    const handleAddDevice = (e) => {
+    const handleAddDevice = async (e) => {
         e.preventDefault();
         if (!newDevice.name.trim() || !newDevice.location.trim()) return;
 
-        const created = {
-        id: `ND-${Math.floor(100 + Math.random() * 900)}`,
-        name: newDevice.name.trim(),
-        type: newDevice.type,
-        location: newDevice.location.trim(),
-        status: 'Online',
-        signal: '100%',
-        firmware: 'v2.4.1',
-        lastSeen: 'just now',
-        };
+        try {
+        setSubmitting(true);
+        const created = await createDevice({
+            name: newDevice.name.trim(),
+            type: newDevice.type,
+            location: newDevice.location.trim(),
+            firmware: newDevice.firmware.trim() || 'v2.4.1',
+        });
 
-        setDevices([created, ...devices]);
-        setNewDevice({ name: '', type: 'Sensor', location: '' });
+        setDevices((prev) => [created, ...prev]);
+        if (created.api_key) {
+            setCreatedKeyNotice({
+            name: created.name,
+            apiKey: created.api_key,
+            });
+        }
+
+        setNewDevice({ name: '', type: 'Sensor', location: '', firmware: 'v2.4.1' });
         setShowModal(false);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to register device');
+        } finally {
+        setSubmitting(false);
+        }
     };
 
-    const handleDelete = (id) => {
-        setDevices(devices.filter((d) => d.id !== id));
+    const handleDelete = async (id) => {
+        try {
+        setDeletingId(id);
+        await deleteDeviceById(id);
+        setDevices((prev) => prev.filter((d) => d.id !== id));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to remove device');
+        } finally {
+        setDeletingId(null);
+        }
     };
 
     const onlineCount = devices.filter((d) => d.status === 'Online').length;
@@ -74,6 +141,51 @@ const initialDevices = [
             + Register Device
             </button>
         </div>
+
+        {error && (
+            <div
+            style={{
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+            }}
+            >
+            {error}
+            </div>
+        )}
+
+        {createdKeyNotice && (
+            <div
+            style={{
+                background: '#f0fdf4',
+                color: '#166534',
+                border: '1px solid #bbf7d0',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '1rem',
+                flexWrap: 'wrap',
+            }}
+            >
+            <div>
+                <strong>{createdKeyNotice.name}</strong> registered. API key:{' '}
+                <code>{createdKeyNotice.apiKey}</code>
+            </div>
+            <button
+                type="button"
+                className="btn-app-secondary"
+                onClick={() => setCreatedKeyNotice(null)}
+            >
+                Dismiss
+            </button>
+            </div>
+        )}
 
         {/* Mini Summary Row */}
         <div className="mini-stats-row">
@@ -110,6 +222,7 @@ const initialDevices = [
                 {['All', 'Online', 'Warning', 'Offline'].map((status) => (
                 <button
                     key={status}
+                    type="button"
                     className={`filter-pill ${statusFilter === status ? 'active' : ''}`}
                     onClick={() => setStatusFilter(status)}
                 >
@@ -134,35 +247,48 @@ const initialDevices = [
                 </tr>
                 </thead>
                 <tbody>
-                {filteredDevices.map((device) => (
-                    <tr key={device.id}>
-                    <td>
-                        <div className="device-name-cell">
-                        <strong>{device.name}</strong>
-                        <span>{device.id}</span>
-                        </div>
-                    </td>
-                    <td>{device.type}</td>
-                    <td>{device.location}</td>
-                    <td>
-                        <span className={`status-pill ${device.status.toLowerCase()}`}>
-                        ● {device.status}
-                        </span>
-                    </td>
-                    <td><strong>{device.signal}</strong></td>
-                    <td>{device.firmware}</td>
-                    <td>{device.lastSeen}</td>
-                    <td>
-                        <button
-                        className="table-action-btn danger"
-                        onClick={() => handleDelete(device.id)}
-                        >
-                        Remove
-                        </button>
+                {loading ? (
+                    <tr>
+                    <td colSpan="8" style={{ textAlign: 'center', color: '#94a3b8', padding: '2rem' }}>
+                        Loading devices from MySQL...
                     </td>
                     </tr>
-                ))}
-                {filteredDevices.length === 0 && (
+                ) : (
+                    filteredDevices.map((device) => (
+                    <tr key={device.id}>
+                        <td>
+                        <div className="device-name-cell">
+                            <strong>{device.name}</strong>
+                            <span>{device.device_code}</span>
+                        </div>
+                        </td>
+                        <td>{device.type}</td>
+                        <td>{device.location}</td>
+                        <td>
+                        <span className={`status-pill ${(device.status || 'offline').toLowerCase()}`}>
+                            ● {device.status}
+                        </span>
+                        </td>
+                        <td>
+                        <strong>{device.signal_strength ?? 0}%</strong>
+                        </td>
+                        <td>{device.firmware}</td>
+                        <td>{formatLastSeen(device.last_seen)}</td>
+                        <td>
+                        <button
+                            type="button"
+                            className="table-action-btn danger"
+                            disabled={deletingId === device.id}
+                            onClick={() => handleDelete(device.id)}
+                        >
+                            {deletingId === device.id ? 'Removing...' : 'Remove'}
+                        </button>
+                        </td>
+                    </tr>
+                    ))
+                )}
+
+                {!loading && filteredDevices.length === 0 && (
                     <tr>
                     <td colSpan="8" style={{ textAlign: 'center', color: '#94a3b8', padding: '2rem' }}>
                         No devices match your filter.
@@ -201,6 +327,7 @@ const initialDevices = [
                     <option value="Hub">Hub</option>
                     <option value="Edge">Edge</option>
                     <option value="Controller">Controller</option>
+                    <option value="Monitor">Monitor</option>
                     </select>
                 </div>
                 <div className="modal-field">
@@ -213,6 +340,15 @@ const initialDevices = [
                     required
                     />
                 </div>
+                <div className="modal-field">
+                    <label>Firmware</label>
+                    <input
+                    type="text"
+                    placeholder="e.g. v2.4.1"
+                    value={newDevice.firmware}
+                    onChange={(e) => setNewDevice({ ...newDevice, firmware: e.target.value })}
+                    />
+                </div>
                 <div className="modal-actions">
                     <button
                     type="button"
@@ -221,8 +357,8 @@ const initialDevices = [
                     >
                     Cancel
                     </button>
-                    <button type="submit" className="btn-app-primary">
-                    Add Device
+                    <button type="submit" className="btn-app-primary" disabled={submitting}>
+                    {submitting ? 'Registering...' : 'Add Device'}
                     </button>
                 </div>
                 </form>
