@@ -112,16 +112,19 @@ import {
         }
     };
 
-    const handleDelete = async (id) => {
+    const handleDelete = async (id, deviceName) => {
+        const confirmed = window.confirm(`Remove "${deviceName}" and its telemetry history?`);
+        if (!confirmed) return;
+
         try {
-        setDeletingId(id);
-        await deleteDeviceById(id);
-        setDevices((prev) => prev.filter((d) => d.id !== id));
-        setError('');
+            setDeletingId(id);
+            await deleteDeviceById(id);
+            setDevices((prev) => prev.filter((d) => d.id !== id));
+            setError('');
         } catch (err) {
-        setError(err.message || 'Failed to remove device');
+            setError(err.message || 'Failed to remove device');
         } finally {
-        setDeletingId(null);
+            setDeletingId(null);
         }
     };
 
@@ -279,8 +282,8 @@ import {
                             type="button"
                             className="table-action-btn danger"
                             disabled={deletingId === device.id}
-                            onClick={() => handleDelete(device.id)}
-                        >
+                            onClick={() => handleDelete(device.id, device.name)}
+                            >
                             {deletingId === device.id ? 'Removing...' : 'Remove'}
                         </button>
                         </td>
