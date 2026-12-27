@@ -25,3 +25,15 @@ export async function deleteDeviceById(id) {
     if (!res.ok) throw new Error(data.error || 'Failed to delete device');
     return data;
 }
+
+
+export async function fetchTelemetryLogs({ deviceId = 'all', limit = 30 } = {}) {
+    const params = new URLSearchParams({
+        deviceId: String(deviceId),
+        limit: String(limit),
+    });
+
+    const res = await fetch(`${API_BASE}/telemetry?${params.toString()}`);
+    if (!res.ok) throw new Error('Failed to load telemetry logs');
+    return res.json();
+}
