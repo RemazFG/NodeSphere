@@ -61,8 +61,35 @@
     /* Middle Grid */
     .middle-grid {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr;
-    gap: 1.5rem;
+    grid-template-columns: 1.6fr 1fr;
+    grid-template-areas:
+        "chart alerts"
+        "status alerts";
+    gap: 1.25rem;
+    align-items: stretch;
+    }
+
+    .chart-card {
+    grid-area: chart;
+    }
+
+    .status-card {
+    grid-area: status;
+    }
+
+    .alerts-card {
+    grid-area: alerts;
+    }
+
+    /* Stack all three cleanly on smaller screens */
+    @media (max-width: 1024px) {
+    .middle-grid {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+        "chart"
+        "status"
+        "alerts";
+    }
     }
 
     /* Charts & Bars */
