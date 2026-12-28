@@ -1,72 +1,95 @@
 // src/pages/app/AutomationPage.jsx
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchRules, createRule, toggleRuleById, deleteRuleById } from '../../services/automationApi';
 import './AppPages.css';
 
-const initialRules = [
-    {
-        id: 1,
-        name: 'Overheat Shutdown Guard',
-        description: 'Automatically trigger cooling relay and send critical alert when temperature spikes.',
-        trigger: 'temp_c > 85',
-        action: 'Webhook + Relay OFF',
-        runs: 14,
-        active: true,
-    },
-    {
-        id: 2,
-        name: 'Offline Gateway Escalation',
-        description: 'Notify on-call engineer via email if any gateway misses 3 consecutive heartbeats.',
-        trigger: 'heartbeat_missed >= 3',
-        action: 'Send Email Alert',
-        runs: 6,
-        active: true,
-    },
-    {
-        id: 3,
-        name: 'Nightly Firmware Sync',
-        description: 'Push staged firmware patches to idle warehouse sensors at 02:00 UTC.',
-        trigger: 'cron(0 2 * * *)',
-        action: 'OTA Firmware Push',
-        runs: 42,
-        active: false,
-    },
-    ];
-
     export default function AutomationPage() {
-    const [rules, setRules] = useState(initialRules);
+    const [rules, setRules] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
     const [showModal, setShowModal] = useState(false);
     const [newRule, setNewRule] = useState({
         name: '',
         description: '',
-        trigger: '',
+        metric: 'temperature',
+        operator: '>',
+        threshold: '',
         action: 'Send Email Alert',
     });
 
-    const toggleRule = (id) => {
-        setRules(rules.map((r) => (r.id === id ? { ...r, active: !r.active } : r)));
+    const loadRules = useCallback(async () => {
+        try {
+        setLoading(true);
+        const rows = await fetchRules();
+        setRules(rows);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to load automation rules');
+        } finally {
+        setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadRules();
+    }, [loadRules]);
+
+    const handleToggleRule = async (id) => {
+        try {
+        const updated = await toggleRuleById(id);
+        setRules((prev) => prev.map((r) => (r.id === id ? updated : r)));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to toggle rule');
+        }
     };
 
-    const handleAddRule = (e) => {
+    const handleAddRule = async (e) => {
         e.preventDefault();
-        if (!newRule.name.trim() || !newRule.trigger.trim()) return;
+        if (!newRule.name.trim() || newRule.threshold === '') return;
 
-        setRules([
-        {
-            id: Date.now(),
+        try {
+        setSaving(true);
+        const created = await createRule({
             name: newRule.name.trim(),
-            description: newRule.description.trim() || 'Custom automated telemetry workflow.',
-            trigger: newRule.trigger.trim(),
+            description: newRule.description.trim(),
+            metric: newRule.metric,
+            operator: newRule.operator,
+            threshold: Number(newRule.threshold),
             action: newRule.action,
-            runs: 0,
-            active: true,
-        },
-        ...rules,
-        ]);
-        setNewRule({ name: '', description: '', trigger: '', action: 'Send Email Alert' });
+            is_active: 1,
+        });
+        setRules((prev) => [created, ...prev]);
+        setNewRule({
+            name: '',
+            description: '',
+            metric: 'temperature',
+            operator: '>',
+            threshold: '',
+            action: 'Send Email Alert',
+        });
         setShowModal(false);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to create rule');
+        } finally {
+        setSaving(false);
+        }
     };
 
-    const activeCount = rules.filter((r) => r.active).length;
+    const handleDeleteRule = async (id, name) => {
+        if (!window.confirm(`Delete automation rule "${name}"?`)) return;
+        try {
+        await deleteRuleById(id);
+        setRules((prev) => prev.filter((r) => r.id !== id));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to delete rule');
+        }
+    };
+
+    const activeCount = rules.filter((r) => Boolean(r.is_active)).length;
 
     return (
         <div className="app-page-wrapper">
@@ -79,6 +102,21 @@ const initialRules = [
             + Create Rule
             </button>
         </div>
+
+        {error && (
+            <div
+            style={{
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+            }}
+            >
+            {error}
+            </div>
+        )}
 
         <div className="mini-stats-row">
             <div className="mini-stat-card">
@@ -95,33 +133,55 @@ const initialRules = [
             </div>
             <div className="mini-stat-card">
             <span>Total Executions</span>
-            <strong>{rules.reduce((sum, r) => sum + r.runs, 0)}</strong>
+            <strong>{rules.reduce((sum, r) => sum + (Number(r.run_count) || 0), 0)}</strong>
             </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {rules.map((rule) => (
-            <div className="rule-card" key={rule.id}>
+            {loading ? (
+            <div className="app-card" style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+                Loading automation rules...
+            </div>
+            ) : rules.length === 0 ? (
+            <div className="app-card" style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+                No automation rules yet. Click <strong>+ Create Rule</strong> to add one.
+            </div>
+            ) : (
+            rules.map((rule) => (
+                <div className="rule-card" key={rule.id}>
                 <div className="rule-info">
-                <h4>{rule.name}</h4>
-                <p>{rule.description}</p>
-                <div className="rule-meta">
-                    <span className="rule-chip">IF {rule.trigger}</span>
+                    <h4>{rule.name}</h4>
+                    <p>{rule.description || 'Custom automated telemetry workflow.'}</p>
+                    <div className="rule-meta">
+                    <span className="rule-chip">
+                        IF {rule.metric} {rule.operator} {rule.threshold}
+                    </span>
                     <span className="rule-chip">THEN {rule.action}</span>
-                    <span>{rule.runs} runs</span>
-                </div>
+                    <span>{rule.run_count ?? 0} runs</span>
+                    </div>
                 </div>
 
-                <label className="switch" title="Toggle rule">
-                <input
-                    type="checkbox"
-                    checked={rule.active}
-                    onChange={() => toggleRule(rule.id)}
-                />
-                <span className="slider" />
-                </label>
-            </div>
-            ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <label className="switch" title="Toggle rule">
+                    <input
+                        type="checkbox"
+                        checked={Boolean(rule.is_active)}
+                        onChange={() => handleToggleRule(rule.id)}
+                    />
+                    <span className="slider" />
+                    </label>
+                    <button
+                    type="button"
+                    className="table-action-btn"
+                    style={{ color: '#dc2626' }}
+                    onClick={() => handleDeleteRule(rule.id, rule.name)}
+                    >
+                    Delete
+                    </button>
+                </div>
+                </div>
+            ))
+            )}
         </div>
 
         {showModal && (
@@ -133,22 +193,54 @@ const initialRules = [
                     <label>Rule Name</label>
                     <input
                     type="text"
-                    placeholder="e.g. Low Battery Warning"
+                    placeholder="e.g. Overheat Shutdown Guard"
                     value={newRule.name}
                     onChange={(e) => setNewRule({ ...newRule, name: e.target.value })}
                     required
                     />
                 </div>
-                <div className="modal-field">
-                    <label>Trigger Condition</label>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.8fr 1fr', gap: '0.75rem' }}>
+                    <div className="modal-field">
+                    <label>Metric</label>
+                    <select
+                        value={newRule.metric}
+                        onChange={(e) => setNewRule({ ...newRule, metric: e.target.value })}
+                    >
+                        <option value="temperature">temperature</option>
+                        <option value="cpu_usage">cpu_usage</option>
+                        <option value="signal_strength">signal_strength</option>
+                        <option value="payload_size_kb">payload_size_kb</option>
+                    </select>
+                    </div>
+
+                    <div className="modal-field">
+                    <label>Operator</label>
+                    <select
+                        value={newRule.operator}
+                        onChange={(e) => setNewRule({ ...newRule, operator: e.target.value })}
+                    >
+                        <option value=">">&gt;</option>
+                        <option value=">=">&gt;=</option>
+                        <option value="<">&lt;</option>
+                        <option value="<=">&lt;=</option>
+                        <option value="==">==</option>
+                    </select>
+                    </div>
+
+                    <div className="modal-field">
+                    <label>Threshold</label>
                     <input
-                    type="text"
-                    placeholder="e.g. battery_pct < 15"
-                    value={newRule.trigger}
-                    onChange={(e) => setNewRule({ ...newRule, trigger: e.target.value })}
-                    required
+                        type="number"
+                        step="any"
+                        placeholder="e.g. 85"
+                        value={newRule.threshold}
+                        onChange={(e) => setNewRule({ ...newRule, threshold: e.target.value })}
+                        required
                     />
+                    </div>
                 </div>
+
                 <div className="modal-field">
                     <label>Action</label>
                     <select
@@ -161,6 +253,7 @@ const initialRules = [
                     <option value="Log Incident">Log Incident</option>
                     </select>
                 </div>
+
                 <div className="modal-field">
                     <label>Description</label>
                     <input
@@ -170,6 +263,7 @@ const initialRules = [
                     onChange={(e) => setNewRule({ ...newRule, description: e.target.value })}
                     />
                 </div>
+
                 <div className="modal-actions">
                     <button
                     type="button"
@@ -178,8 +272,8 @@ const initialRules = [
                     >
                     Cancel
                     </button>
-                    <button type="submit" className="btn-app-primary">
-                    Save Rule
+                    <button type="submit" className="btn-app-primary" disabled={saving}>
+                    {saving ? 'Saving...' : 'Save Rule'}
                     </button>
                 </div>
                 </form>
