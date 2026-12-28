@@ -1,44 +1,111 @@
 // src/pages/app/UsersPage.jsx
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchUsers, createUser, updateUserById, deleteUserById } from '../../services/usersApi';
 import './AppPages.css';
 
-const initialUsers = [
-    { id: 1, name: 'Elena Vasquez', email: 'elena@nodesphere.io', role: 'Super Admin', status: 'Online', lastActive: 'just now' },
-    { id: 2, name: 'Marcus Chen', email: 'marcus@nodesphere.io', role: 'Engineer', status: 'Online', lastActive: '14m ago' },
-    { id: 3, name: 'Priya Sharma', email: 'priya@nodesphere.io', role: 'Analyst', status: 'Online', lastActive: '1h ago' },
-    { id: 4, name: 'Omar Al-Harbi', email: 'omar@nodesphere.io', role: 'Field Tech', status: 'Offline', lastActive: '1d ago' },
-    ];
+function formatRelativeTime(timestamp) {
+    if (!timestamp) return '—';
+    const parsed = new Date(timestamp);
+    if (Number.isNaN(parsed.getTime())) return String(timestamp);
+
+    const diffSec = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+    if (diffSec < 5) return 'just now';
+    if (diffSec < 60) return `${diffSec}s ago`;
+
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+
+    return parsed.toLocaleDateString();
+    }
+
+    function getStatusClass(status = '') {
+    const s = status.toLowerCase();
+    if (s === 'online' || s === 'active') return 'online';
+    if (s === 'warning' || s === 'pending') return 'warning';
+    return 'offline';
+    }
 
     export default function UsersPage() {
-    const [users, setUsers] = useState(initialUsers);
+    const [users, setUsers] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [updatingId, setUpdatingId] = useState(null);
+    const [deletingId, setDeletingId] = useState(null);
+    const [error, setError] = useState('');
+
     const [showModal, setShowModal] = useState(false);
     const [invite, setInvite] = useState({ name: '', email: '', role: 'Engineer' });
 
-    const handleInvite = (e) => {
+    const loadUsers = useCallback(async () => {
+        try {
+        setLoading(true);
+        const rows = await fetchUsers();
+        setUsers(rows);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to load team members');
+        } finally {
+        setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadUsers();
+    }, [loadUsers]);
+
+    const handleInvite = async (e) => {
         e.preventDefault();
         if (!invite.name.trim() || !invite.email.trim()) return;
 
-        setUsers([
-        ...users,
-        {
-            id: Date.now(),
+        try {
+        setSaving(true);
+        const created = await createUser({
             name: invite.name.trim(),
             email: invite.email.trim(),
             role: invite.role,
             status: 'Online',
-            lastActive: 'Invited just now',
-        },
-        ]);
+        });
+
+        setUsers((prev) => [created, ...prev]);
         setInvite({ name: '', email: '', role: 'Engineer' });
         setShowModal(false);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to invite team member');
+        } finally {
+        setSaving(false);
+        }
     };
 
-    const handleRoleChange = (id, newRole) => {
-        setUsers(users.map((u) => (u.id === id ? { ...u, role: newRole } : u)));
+    const handleRoleChange = async (id, newRole) => {
+        try {
+        setUpdatingId(id);
+        const updated = await updateUserById(id, { role: newRole });
+        setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to update user role');
+        } finally {
+        setUpdatingId(null);
+        }
     };
 
-    const handleRemove = (id) => {
-        setUsers(users.filter((u) => u.id !== id));
+    const handleRemove = async (id, name) => {
+        if (!window.confirm(`Remove "${name}" from the workspace?`)) return;
+
+        try {
+        setDeletingId(id);
+        await deleteUserById(id);
+        setUsers((prev) => prev.filter((u) => u.id !== id));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to remove user');
+        } finally {
+        setDeletingId(null);
+        }
     };
 
     return (
@@ -53,6 +120,21 @@ const initialUsers = [
             </button>
         </div>
 
+        {error && (
+            <div
+            style={{
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+            }}
+            >
+            {error}
+            </div>
+        )}
+
         <div className="app-card">
             <div className="app-table-container">
             <table className="app-table">
@@ -61,47 +143,63 @@ const initialUsers = [
                     <th>Member</th>
                     <th>Role</th>
                     <th>Status</th>
-                    <th>Last Active</th>
+                    <th>Joined / Active</th>
                     <th>Actions</th>
                 </tr>
                 </thead>
                 <tbody>
-                {users.map((user) => (
-                    <tr key={user.id}>
-                    <td>
-                        <div className="device-name-cell">
-                        <strong>{user.name}</strong>
-                        <span>{user.email}</span>
-                        </div>
-                    </td>
-                    <td>
-                        <select
-                        className="role-select"
-                        value={user.role}
-                        onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                        >
-                        <option value="Super Admin">Super Admin</option>
-                        <option value="Engineer">Engineer</option>
-                        <option value="Analyst">Analyst</option>
-                        <option value="Field Tech">Field Tech</option>
-                        </select>
-                    </td>
-                    <td>
-                        <span className={`status-pill ${user.status.toLowerCase()}`}>
-                        ● {user.status}
-                        </span>
-                    </td>
-                    <td>{user.lastActive}</td>
-                    <td>
-                        <button
-                        className="table-action-btn danger"
-                        onClick={() => handleRemove(user.id)}
-                        >
-                        Remove
-                        </button>
+                {loading ? (
+                    <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', color: '#94a3b8', padding: '1.5rem' }}>
+                        Loading team members...
                     </td>
                     </tr>
-                ))}
+                ) : users.length === 0 ? (
+                    <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', color: '#94a3b8', padding: '1.5rem' }}>
+                        No team members yet. Click <strong>+ Invite Member</strong> to add one.
+                    </td>
+                    </tr>
+                ) : (
+                    users.map((user) => (
+                    <tr key={user.id}>
+                        <td>
+                        <div className="device-name-cell">
+                            <strong>{user.full_name || user.name}</strong>
+                            <span>{user.email}</span>
+                        </div>
+                        </td>
+                        <td>
+                        <select
+                            className="role-select"
+                            value={user.role}
+                            disabled={updatingId === user.id}
+                            onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                        >
+                            <option value="Super Admin">Super Admin</option>
+                            <option value="Engineer">Engineer</option>
+                            <option value="Analyst">Analyst</option>
+                            <option value="Field Tech">Field Tech</option>
+                        </select>
+                        </td>
+                        <td>
+                        <span className={`status-pill ${getStatusClass(user.status)}`}>
+                            ● {user.status || 'Active'}
+                        </span>
+                        </td>
+                        <td>{formatRelativeTime(user.last_active || user.created_at)}</td>
+                        <td>
+                        <button
+                            className="table-action-btn danger"
+                            disabled={deletingId === user.id}
+                            onClick={() => handleRemove(user.id, user.full_name || user.name)}
+                        >
+                            {deletingId === user.id ? 'Removing...' : 'Remove'}
+                        </button>
+                        </td>
+                    </tr>
+                    ))
+                )}
                 </tbody>
             </table>
             </div>
@@ -152,8 +250,8 @@ const initialUsers = [
                     >
                     Cancel
                     </button>
-                    <button type="submit" className="btn-app-primary">
-                    Send Invite
+                    <button type="submit" className="btn-app-primary" disabled={saving}>
+                    {saving ? 'Sending...' : 'Send Invite'}
                     </button>
                 </div>
                 </form>
