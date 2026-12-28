@@ -1,148 +1,250 @@
 // src/pages/app/OverviewDashboard.jsx
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { fetchDashboardSummary } from '../../services/dashboardApi';
+import { fetchDevices } from '../../services/devicesApi';
+import { fetchTelemetryLogs } from '../../services/telemetryApi';
+import { resolveAlertById } from '../../services/alertsApi';
 import './OverviewDashboard.css';
 
-const weeklyActivity = [
-    { day: 'Mon', height: 40, payloads: '214K', activeNodes: 1210 },
-    { day: 'Tue', height: 30, payloads: '178K', activeNodes: 1185 },
-    { day: 'Wed', height: 50, payloads: '268K', activeNodes: 1230 },
-    { day: 'Thu', height: 45, payloads: '245K', activeNodes: 1222 },
-    { day: 'Fri', height: 48, payloads: '259K', activeNodes: 1240 },
-    { day: 'Sat', height: 60, payloads: '312K', activeNodes: 1255 },
-    { day: 'Sun', height: 80, payloads: '408K', activeNodes: 1260 },
-    ];
+function formatRelativeTime(timestamp) {
+    if (!timestamp) return 'Never';
+    const parsed = new Date(timestamp);
+    if (Number.isNaN(parsed.getTime())) return String(timestamp);
 
-    const initialAlerts = [
-    { id: 1, level: 'CRIT', badgeClass: 'crit', title: 'Gateway offline', device: 'iot-gw-001', time: '2m ago' },
-    { id: 2, level: 'WARN', badgeClass: 'warn', title: 'CPU > 90%', device: 'edge-018', time: '8m ago' },
-    { id: 3, level: 'WARN', badgeClass: 'warn', title: 'Memory high', device: 'hub-042', time: '15m ago' },
-    { id: 4, level: 'INFO', badgeClass: 'info', title: 'Firmware update', device: 'ctrl-009', time: '1h ago' },
-    ];
+    const diffSec = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+    if (diffSec < 5) return 'just now';
+    if (diffSec < 60) return `${diffSec}s ago`;
 
-    const initialDevices = [
-    { id: 'iot-gateway-001', type: 'Gateway', location: 'Building A', status: 'Online', lastSeen: 'just now', signal: 98 },
-    { id: 'sensor-hub-042', type: 'Hub', location: 'Floor 3', status: 'Online', lastSeen: '2s ago', signal: 92 },
-    { id: 'edge-unit-018', type: 'Edge', location: 'Warehouse', status: 'Warning', lastSeen: '8s ago', signal: 67 },
-    { id: 'field-ctrl-009', type: 'Controller', location: 'Zone B', status: 'Online', lastSeen: '12s ago', signal: 85 },
-    { id: 'pump-sensor-077', type: 'Sensor', location: 'Site C', status: 'Offline', lastSeen: '2h ago', signal: 0 },
-    ];
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+
+    return parsed.toLocaleDateString();
+    }
+
+    function formatVolume(kb) {
+    const num = Number(kb) || 0;
+    if (num >= 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(2)} GB`;
+    if (num >= 1024) return `${(num / 1024).toFixed(2)} MB`;
+    return `${num.toFixed(1)} KB`;
+    }
+
+    function mapSeverityBadge(severity = '') {
+    const s = severity.toLowerCase();
+    if (s === 'critical') return { level: 'CRIT', badgeClass: 'crit' };
+    if (s === 'warning') return { level: 'WARN', badgeClass: 'warn' };
+    return { level: 'INFO', badgeClass: 'info' };
+    }
 
     export default function OverviewDashboard() {
     const navigate = useNavigate();
 
-    const [selectedDay, setSelectedDay] = useState('Sun');
+    const [summary, setSummary] = useState(null);
+    const [devices, setDevices] = useState([]);
+    const [telemetryLogs, setTelemetryLogs] = useState([]);
+    const [apiLatencyMs, setApiLatencyMs] = useState(0);
+
+    const [selectedBucketIndex, setSelectedBucketIndex] = useState(6);
     const [statusFilter, setStatusFilter] = useState('All');
-    const [alerts, setAlerts] = useState(initialAlerts);
-    const [devices, setDevices] = useState(initialDevices);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
 
-    const [health, setHealth] = useState({
-        apiMs: 142,
-        apiPct: 24,
-        queue: 1240,
-        queuePct: 60,
-        storage: 68,
-        cpu: 34,
-    });
+    const loadDashboard = useCallback(async (isManual = false) => {
+        const start = performance.now();
+        try {
+        if (isManual) setIsRefreshing(true);
 
-    const activeDayData = weeklyActivity.find((d) => d.day === selectedDay) || weeklyActivity[6];
+        const [summaryData, deviceRows, logRows] = await Promise.all([
+            fetchDashboardSummary(),
+            fetchDevices(),
+            fetchTelemetryLogs({ deviceId: 'all', limit: 35 }),
+        ]);
 
-    const handleRefreshTelemetry = () => {
-        setIsRefreshing(true);
-        setTimeout(() => {
-        const nextApi = Math.floor(110 + Math.random() * 75);
-        const nextQueue = Math.floor(950 + Math.random() * 650);
-        const nextCpu = Math.floor(22 + Math.random() * 48);
-        const nextStorage = Math.min(95, Math.max(55, health.storage + Math.floor(Math.random() * 5) - 2));
+        setApiLatencyMs(Math.max(1, Math.round(performance.now() - start)));
+        setSummary(summaryData);
+        setDevices(deviceRows);
+        setTelemetryLogs(logRows);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to sync dashboard telemetry');
+        } finally {
+        setLoading(false);
+        if (isManual) setIsRefreshing(false);
+        }
+    }, []);
 
-        setHealth({
-            apiMs: nextApi,
-            apiPct: Math.min(95, Math.round((nextApi / 300) * 100)),
-            queue: nextQueue,
-            queuePct: Math.min(95, Math.round((nextQueue / 2000) * 100)),
-            storage: nextStorage,
-            cpu: nextCpu,
+    useEffect(() => {
+        loadDashboard(false);
+        const intervalId = setInterval(() => loadDashboard(false), 5000);
+        return () => clearInterval(intervalId);
+    }, [loadDashboard]);
+
+    // Build up to 7 interactive activity bars from live telemetry_logs
+    const activityBuckets = useMemo(() => {
+        if (!telemetryLogs.length) return [];
+
+        const bucketCount = Math.min(7, telemetryLogs.length);
+        const bucketSize = Math.ceil(telemetryLogs.length / bucketCount);
+        const buckets = [];
+
+        for (let i = 0; i < telemetryLogs.length; i += bucketSize) {
+        const slice = telemetryLogs.slice(i, i + bucketSize);
+        const last = slice[slice.length - 1];
+        const dt = new Date(last.recorded_at);
+        const label = Number.isNaN(dt.getTime())
+            ? `#${buckets.length + 1}`
+            : dt.toLocaleTimeString([], { minute: '2-digit', second: '2-digit' });
+
+        const uniqueNodes = new Set(slice.map((r) => r.device_id)).size;
+        const kbSum = slice.reduce((sum, r) => sum + (Number(r.payload_size_kb) || 0), 0);
+
+        buckets.push({
+            label,
+            payloads: slice.length,
+            kb: kbSum,
+            activeNodes: uniqueNodes,
         });
-        setIsRefreshing(false);
-        }, 350);
-    };
+        }
 
-    const handleDismissAlert = (id) => {
-        setAlerts((prev) => prev.filter((alert) => alert.id !== id));
-    };
+        const maxKb = Math.max(...buckets.map((b) => b.kb), 0.1);
+        return buckets.map((b) => ({
+        ...b,
+        height: Math.max(18, Math.round((b.kb / maxKb) * 100)),
+        }));
+    }, [telemetryLogs]);
 
-    const handlePingDevice = (deviceId) => {
-        setDevices((prev) =>
-        prev.map((d) =>
-            d.id === deviceId
-            ? {
-                ...d,
-                status: 'Online',
-                lastSeen: 'just now',
-                signal: Math.floor(86 + Math.random() * 14),
-                }
-            : d
-        )
-        );
+    const activeBucket =
+        activityBuckets[selectedBucketIndex] ||
+        activityBuckets[activityBuckets.length - 1] ||
+        null;
+
+    const handleResolveAlert = async (id) => {
+        try {
+        await resolveAlertById(id);
+        setSummary((prev) => {
+            if (!prev) return prev;
+            return {
+            ...prev,
+            alerts: {
+                ...prev.alerts,
+                open: Math.max(0, prev.alerts.open - 1),
+            },
+            recentAlerts: prev.recentAlerts.filter((a) => a.id !== id),
+            };
+        });
+        } catch (err) {
+        setError(err.message || 'Failed to resolve alert');
+        }
     };
 
     const toggleStatusFilter = (status) => {
         setStatusFilter((prev) => (prev === status ? 'All' : status));
     };
 
-    const filteredDevices = devices.filter(
-        (d) => statusFilter === 'All' || d.status === statusFilter
-    );
+    const deviceStats = summary?.devices || {
+        total: devices.length,
+        online: 0,
+        warning: 0,
+        offline: 0,
+        avgSignal: 0,
+    };
+    const alertStats = summary?.alerts || { total: 0, open: 0, critical: 0 };
+    const telemetryStats = summary?.telemetry || {
+        totalPayloads: 0,
+        avgCpu: 0,
+        avgTemperature: 0,
+        totalKbIngested: 0,
+    };
+    const automationStats = summary?.automation || { totalRules: 0, activeRules: 0 };
 
-    const criticalCount = alerts.filter((a) => a.level === 'CRIT').length;
-    const warnCount = alerts.filter((a) => a.level === 'WARN').length;
+    const onlineRate = deviceStats.total
+        ? ((deviceStats.online / deviceStats.total) * 100).toFixed(1)
+        : '0.0';
+
+    const recentAlerts = (summary?.recentAlerts || []).filter(
+        (a) => a.status !== 'Resolved'
+    );
+    const warnCount = Math.max(0, alertStats.open - alertStats.critical);
+
+    const filteredDevices = devices
+        .filter((d) => statusFilter === 'All' || d.status === statusFilter)
+        .slice(0, 8);
+
+    // Live system health percentages
+    const apiPct = Math.min(100, Math.round((apiLatencyMs / 300) * 100));
+    const cpuPct = Math.min(100, Math.round(telemetryStats.avgCpu));
+    const tempPct = Math.min(100, Math.round(telemetryStats.avgTemperature));
+    const signalPct = Math.min(100, Math.round(deviceStats.avgSignal));
 
     return (
         <div className="overview-container">
-
         {/* Top Live Action Bar */}
         <div className="overview-toolbar">
             <div className="live-indicator">
             <span className="pulse-dot"></span>
-            <span>Live telemetry stream active</span>
+            <span>
+                {loading ? 'Connecting to MySQL...' : 'Live telemetry stream active (5s sync)'}
+            </span>
             </div>
             <button
             className="refresh-telemetry-btn"
-            onClick={handleRefreshTelemetry}
+            onClick={() => loadDashboard(true)}
             disabled={isRefreshing}
             >
             {isRefreshing ? 'Syncing...' : '↻ Refresh Telemetry'}
             </button>
         </div>
 
+        {error && (
+            <div
+            style={{
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+            }}
+            >
+            {error}
+            </div>
+        )}
+
         {/* Top Metric Cards */}
         <div className="metrics-row">
             <div className="metric-card clickable" onClick={() => navigate('/app/devices')}>
             <div className="metric-icon">📡</div>
             <div className="metric-data">
-                <h3>1,284</h3>
+                <h3>{deviceStats.total.toLocaleString()}</h3>
                 <p>Total Devices</p>
-                <span className="trend positive">+24 this month</span>
+                <span className="trend positive">
+                {automationStats.activeRules} active rules
+                </span>
             </div>
             </div>
 
             <div className="metric-card clickable" onClick={() => navigate('/app/devices')}>
             <div className="metric-icon green">✓</div>
             <div className="metric-data">
-                <h3>98.2%</h3>
+                <h3>{onlineRate}%</h3>
                 <p>Online Rate</p>
-                <span className="trend positive">↑ 0.3% vs last week</span>
+                <span className="trend positive">
+                {deviceStats.online} of {deviceStats.total} online
+                </span>
             </div>
             </div>
 
             <div className="metric-card clickable" onClick={() => navigate('/app/alerts')}>
             <div className="metric-icon red">⚠</div>
             <div className="metric-data">
-                <h3>{alerts.length}</h3>
+                <h3>{alertStats.open}</h3>
                 <p>Active Alerts</p>
                 <span className="trend negative">
-                {criticalCount} critical · {warnCount} warnings
+                {alertStats.critical} critical · {warnCount} warnings
                 </span>
             </div>
             </div>
@@ -150,40 +252,52 @@ const weeklyActivity = [
             <div className="metric-card clickable" onClick={() => navigate('/app/analytics')}>
             <div className="metric-icon blue">📈</div>
             <div className="metric-data">
-                <h3>2.4 TB</h3>
+                <h3>{formatVolume(telemetryStats.totalKbIngested)}</h3>
                 <p>Data Volume</p>
-                <span className="trend positive">↑ 12% this month</span>
+                <span className="trend positive">
+                {telemetryStats.totalPayloads.toLocaleString()} payloads
+                </span>
             </div>
             </div>
         </div>
 
         {/* Middle Grid */}
         <div className="middle-grid">
-
-            {/* Interactive 7-Day Activity Chart */}
+            {/* Interactive Recent Activity Chart */}
             <div className="dashboard-card chart-card">
             <div className="card-header-flex">
-                <h4>Device Activity — Last 7 Days</h4>
+                <h4>Telemetry Activity — Recent Intervals</h4>
+                {activeBucket && (
                 <span className="chart-selected-stat">
-                {activeDayData.day}: <strong>{activeDayData.payloads}</strong> payloads ({activeDayData.activeNodes} nodes)
+                    {activeBucket.label}: <strong>{activeBucket.payloads}</strong> payloads ({activeBucket.activeNodes} nodes)
                 </span>
+                )}
             </div>
 
             <div className="mock-bar-chart">
-                {weeklyActivity.map((item) => (
-                <button
-                    key={item.day}
-                    type="button"
-                    className={`bar-wrapper interactive-bar ${selectedDay === item.day ? 'selected' : ''}`}
-                    onClick={() => setSelectedDay(item.day)}
-                >
-                    <div
-                    className={`bar ${selectedDay === item.day ? 'active-day' : ''}`}
-                    style={{ height: `${item.height}%` }}
-                    ></div>
-                    <span>{item.day}</span>
-                </button>
-                ))}
+                {activityBuckets.length === 0 ? (
+                <p style={{ color: '#94a3b8', margin: 'auto', fontSize: '0.85rem' }}>
+                    Waiting for telemetry samples...
+                </p>
+                ) : (
+                activityBuckets.map((item, idx) => {
+                    const isSelected = activeBucket?.label === item.label;
+                    return (
+                    <button
+                        key={`${item.label}-${idx}`}
+                        type="button"
+                        className={`bar-wrapper interactive-bar ${isSelected ? 'selected' : ''}`}
+                        onClick={() => setSelectedBucketIndex(idx)}
+                    >
+                        <div
+                        className={`bar ${isSelected ? 'active-day' : ''}`}
+                        style={{ height: `${item.height}%` }}
+                        ></div>
+                        <span>{item.label}</span>
+                    </button>
+                    );
+                })
+                )}
             </div>
             </div>
 
@@ -200,7 +314,10 @@ const weeklyActivity = [
 
             <div className="donut-chart-container">
                 <div className="donut-chart">
-                <span>98.2%<br /><small>Uptime</small></span>
+                <span>
+                    {onlineRate}%<br />
+                    <small>Online</small>
+                </span>
                 </div>
             </div>
 
@@ -209,19 +326,19 @@ const weeklyActivity = [
                 className={`legend-item ${statusFilter === 'Online' ? 'active-filter' : ''}`}
                 onClick={() => toggleStatusFilter('Online')}
                 >
-                <span className="dot green"></span> Online <strong>1,260</strong>
+                <span className="dot green"></span> Online <strong>{deviceStats.online}</strong>
                 </li>
                 <li
                 className={`legend-item ${statusFilter === 'Warning' ? 'active-filter' : ''}`}
                 onClick={() => toggleStatusFilter('Warning')}
                 >
-                <span className="dot orange"></span> Warning <strong>18</strong>
+                <span className="dot orange"></span> Warning <strong>{deviceStats.warning}</strong>
                 </li>
                 <li
                 className={`legend-item ${statusFilter === 'Offline' ? 'active-filter' : ''}`}
                 onClick={() => toggleStatusFilter('Offline')}
                 >
-                <span className="dot red"></span> Offline <strong>6</strong>
+                <span className="dot red"></span> Offline <strong>{deviceStats.offline}</strong>
                 </li>
             </ul>
             </div>
@@ -233,37 +350,39 @@ const weeklyActivity = [
                 <Link to="/app/alerts">View all →</Link>
             </div>
 
-            {alerts.length === 0 ? (
-                <div className="empty-alerts-state">
-                ✓ All alerts cleared
-                </div>
+            {recentAlerts.length === 0 ? (
+                <div className="empty-alerts-state">✓ All alerts cleared</div>
             ) : (
                 <ul className="recent-alerts-list">
-                {alerts.map((alert) => (
+                {recentAlerts.map((alert) => {
+                    const { level, badgeClass } = mapSeverityBadge(alert.severity);
+                    return (
                     <li key={alert.id}>
-                    <span className={`badge ${alert.badgeClass}`}>{alert.level}</span>
-                    <div className="alert-info">
+                        <span className={`badge ${badgeClass}`}>{level}</span>
+                        <div className="alert-info">
                         <strong>{alert.title}</strong>
-                        <span>{alert.device} · {alert.time}</span>
-                    </div>
-                    <button
+                        <span>
+                            {alert.device_name || alert.device_code || `Device #${alert.device_id}`} ·{' '}
+                            {formatRelativeTime(alert.created_at)}
+                        </span>
+                        </div>
+                        <button
                         className="dismiss-alert-btn"
-                        title="Acknowledge alert"
-                        onClick={() => handleDismissAlert(alert.id)}
-                    >
+                        title="Resolve alert"
+                        onClick={() => handleResolveAlert(alert.id)}
+                        >
                         ✕
-                    </button>
+                        </button>
                     </li>
-                ))}
+                    );
+                })}
                 </ul>
             )}
             </div>
-
         </div>
 
         {/* Bottom Grid */}
         <div className="bottom-grid">
-
             {/* Filterable Active Devices Table */}
             <div className="dashboard-card table-card">
             <div className="card-header-flex">
@@ -296,27 +415,47 @@ const weeklyActivity = [
                 </tr>
                 </thead>
                 <tbody>
-                {filteredDevices.map((device) => (
-                    <tr key={device.id}>
-                    <td><strong>{device.id}</strong></td>
-                    <td>{device.type}</td>
-                    <td>{device.location}</td>
-                    <td>
-                        <span className={`dot ${device.status === 'Online' ? 'green' : device.status === 'Warning' ? 'orange' : 'red'}`}></span>
-                        {device.status}
-                    </td>
-                    <td>{device.lastSeen}</td>
-                    <td><strong>{device.signal}%</strong></td>
-                    <td>
-                        <button
-                        className="ping-btn"
-                        onClick={() => handlePingDevice(device.id)}
-                        >
-                        Ping
-                        </button>
+                {filteredDevices.length === 0 ? (
+                    <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', color: '#94a3b8', padding: '1.5rem' }}>
+                        No devices match this status filter.
                     </td>
                     </tr>
-                ))}
+                ) : (
+                    filteredDevices.map((device) => (
+                    <tr key={device.id}>
+                        <td>
+                        <strong>{device.name}</strong>
+                        </td>
+                        <td>{device.type}</td>
+                        <td>{device.location}</td>
+                        <td>
+                        <span
+                            className={`dot ${
+                            device.status === 'Online'
+                                ? 'green'
+                                : device.status === 'Warning'
+                                ? 'orange'
+                                : 'red'
+                            }`}
+                        ></span>
+                        {device.status}
+                        </td>
+                        <td>{formatRelativeTime(device.last_seen)}</td>
+                        <td>
+                        <strong>{device.signal_strength ?? 0}%</strong>
+                        </td>
+                        <td>
+                        <button
+                            className="ping-btn"
+                            onClick={() => navigate('/app/devices')}
+                        >
+                            Inspect
+                        </button>
+                        </td>
+                    </tr>
+                    ))
+                )}
                 </tbody>
             </table>
             </div>
@@ -325,23 +464,43 @@ const weeklyActivity = [
             <div className="dashboard-card health-card">
             <h4>System Health</h4>
             <div className="health-bar-item">
-                <div className="health-bar-labels"><span>API Response</span><strong>{health.apiMs}ms</strong></div>
-                <div className="bar-bg"><div className="bar-fill green" style={{ width: `${health.apiPct}%` }}></div></div>
+                <div className="health-bar-labels">
+                <span>API Response</span>
+                <strong>{apiLatencyMs}ms</strong>
+                </div>
+                <div className="bar-bg">
+                <div className="bar-fill green" style={{ width: `${apiPct}%` }}></div>
+                </div>
             </div>
             <div className="health-bar-item">
-                <div className="health-bar-labels"><span>Message Queue</span><strong>{health.queue.toLocaleString()}/s</strong></div>
-                <div className="bar-bg"><div className="bar-fill blue" style={{ width: `${health.queuePct}%` }}></div></div>
+                <div className="health-bar-labels">
+                <span>Avg Signal Strength</span>
+                <strong>{signalPct}%</strong>
+                </div>
+                <div className="bar-bg">
+                <div className="bar-fill blue" style={{ width: `${signalPct}%` }}></div>
+                </div>
             </div>
             <div className="health-bar-item">
-                <div className="health-bar-labels"><span>Storage Used</span><strong>{health.storage}%</strong></div>
-                <div className="bar-bg"><div className="bar-fill orange" style={{ width: `${health.storage}%` }}></div></div>
+                <div className="health-bar-labels">
+                <span>Avg Temperature</span>
+                <strong>{telemetryStats.avgTemperature}°C</strong>
+                </div>
+                <div className="bar-bg">
+                <div className="bar-fill orange" style={{ width: `${tempPct}%` }}></div>
+                </div>
             </div>
             <div className="health-bar-item">
-                <div className="health-bar-labels"><span>CPU Load</span><strong>{health.cpu}%</strong></div>
-                <div className="bar-bg"><div className="bar-fill green" style={{ width: `${health.cpu}%` }}></div></div>
+                <div className="health-bar-labels">
+                <span>Avg CPU Load</span>
+                <strong>{cpuPct}%</strong>
+                </div>
+                <div className="bar-bg">
+                <div className="bar-fill green" style={{ width: `${cpuPct}%` }}></div>
+                </div>
             </div>
             </div>
-
+            
         </div>
         </div>
     );
