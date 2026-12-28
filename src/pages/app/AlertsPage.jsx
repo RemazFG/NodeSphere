@@ -1,28 +1,106 @@
 // src/pages/app/AlertsPage.jsx
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchAlerts, resolveAlertById, deleteAlertById, } from '../../services/alertsApi';
 import './AppPages.css';
 
-const initialAlerts = [
-    { id: 1, severity: 'Critical', title: 'Gateway offline', device: 'iot-gateway-001', time: '2m ago', status: 'Open' },
-    { id: 2, severity: 'Warning', title: 'CPU usage above 90%', device: 'edge-unit-018', time: '8m ago', status: 'Open' },
-    { id: 3, severity: 'Warning', title: 'Memory buffer near limit', device: 'sensor-hub-042', time: '15m ago', status: 'Open' },
-    { id: 4, severity: 'Critical', title: 'Pump pressure drop detected', device: 'pump-sensor-077', time: '42m ago', status: 'Open' },
-    { id: 5, severity: 'Info', title: 'Firmware v2.4.1 applied', device: 'field-ctrl-009', time: '1h ago', status: 'Resolved' },
-    ];
+    function formatRelativeTime(timestamp) {
+    if (!timestamp) return '—';
+    const parsed = new Date(timestamp);
+    if (Number.isNaN(parsed.getTime())) return String(timestamp);
+
+    const diffSec = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+    if (diffSec < 5) return 'just now';
+    if (diffSec < 60) return `${diffSec}s ago`;
+
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+
+    return parsed.toLocaleDateString();
+    }
 
     export default function AlertsPage() {
-    const [alerts, setAlerts] = useState(initialAlerts);
+    const [alerts, setAlerts] = useState([]);
     const [filter, setFilter] = useState('All');
+    const [loading, setLoading] = useState(true);
+    const [resolvingId, setResolvingId] = useState(null);
+    const [resolvingAll, setResolvingAll] = useState(false);
+    const [error, setError] = useState('');
 
-    const resolveAlert = (id) => {
-        setAlerts(alerts.map((a) => (a.id === id ? { ...a, status: 'Resolved' } : a)));
+    const loadAlerts = useCallback(async (isBackgroundPoll = false) => {
+        try {
+        if (!isBackgroundPoll) setLoading(true);
+        const rows = await fetchAlerts();
+        setAlerts(rows);
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to load alerts');
+        } finally {
+        if (!isBackgroundPoll) setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadAlerts(false);
+        const intervalId = setInterval(() => loadAlerts(true), 5000);
+        return () => clearInterval(intervalId);
+    }, [loadAlerts]);
+
+    const handleResolveAlert = async (id) => {
+        try {
+        setResolvingId(id);
+        await resolveAlertById(id);
+        setAlerts((prev) =>
+            prev.map((a) =>
+            a.id === id
+                ? { ...a, status: 'Resolved', resolved_at: new Date().toISOString() }
+                : a
+            )
+        );
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to resolve alert');
+        } finally {
+        setResolvingId(null);
+        }
     };
 
-    const resolveAll = () => {
-        setAlerts(alerts.map((a) => ({ ...a, status: 'Resolved' })));
+    const handleResolveAll = async () => {
+        const openAlerts = alerts.filter((a) => a.status === 'Open');
+        if (openAlerts.length === 0) return;
+
+        try {
+        setResolvingAll(true);
+        await Promise.all(openAlerts.map((a) => resolveAlertById(a.id)));
+        const now = new Date().toISOString();
+        setAlerts((prev) =>
+            prev.map((a) =>
+            a.status === 'Open' ? { ...a, status: 'Resolved', resolved_at: now } : a
+            )
+        );
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to resolve all alerts');
+        } finally {
+        setResolvingAll(false);
+        }
     };
 
-    const filtered = alerts.filter((a) => filter === 'All' || a.severity === filter);
+    const handleDeleteAlert = async (id) => {
+        try {
+        await deleteAlertById(id);
+        setAlerts((prev) => prev.filter((a) => a.id !== id));
+        setError('');
+        } catch (err) {
+        setError(err.message || 'Failed to delete alert');
+        }
+    };
+
+    const filtered = alerts.filter(
+        (a) => filter === 'All' || a.severity === filter
+    );
     const openCount = alerts.filter((a) => a.status === 'Open').length;
 
     return (
@@ -32,10 +110,29 @@ const initialAlerts = [
             <h3>System Alerts</h3>
             <p>Monitor hardware incidents, threshold warnings, and firmware notifications.</p>
             </div>
-            <button className="btn-app-secondary" onClick={resolveAll}>
-            ✓ Mark All Resolved
+            <button
+            className="btn-app-secondary"
+            onClick={handleResolveAll}
+            disabled={resolvingAll || openCount === 0}
+            >
+            {resolvingAll ? 'Resolving...' : '✓ Mark All Resolved'}
             </button>
         </div>
+
+        {error && (
+            <div
+            style={{
+                background: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                padding: '0.75rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+            }}
+            >
+            {error}
+            </div>
+        )}
 
         <div className="mini-stats-row">
             <div className="mini-stat-card">
@@ -84,35 +181,61 @@ const initialAlerts = [
                 </tr>
                 </thead>
                 <tbody>
-                {filtered.map((alert) => (
-                    <tr key={alert.id}>
-                    <td>
-                        <span className={`severity-badge ${alert.severity.toLowerCase()}`}>
-                        {alert.severity}
-                        </span>
-                    </td>
-                    <td><strong>{alert.title}</strong></td>
-                    <td style={{ fontFamily: 'monospace' }}>{alert.device}</td>
-                    <td>{alert.time}</td>
-                    <td>
-                        <span className={`status-pill ${alert.status === 'Resolved' ? 'online' : 'offline'}`}>
-                        ● {alert.status}
-                        </span>
-                    </td>
-                    <td>
-                        {alert.status === 'Open' ? (
-                        <button
-                            className="table-action-btn"
-                            onClick={() => resolveAlert(alert.id)}
-                        >
-                            Resolve
-                        </button>
-                        ) : (
-                        <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Done</span>
-                        )}
+                {loading ? (
+                    <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', color: '#94a3b8', padding: '1.5rem' }}>
+                        Loading alerts...
                     </td>
                     </tr>
-                ))}
+                ) : filtered.length === 0 ? (
+                    <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', color: '#94a3b8', padding: '1.5rem' }}>
+                        No alerts found for this filter.
+                    </td>
+                    </tr>
+                ) : (
+                    filtered.map((alert) => (
+                    <tr key={alert.id}>
+                        <td>
+                        <span className={`severity-badge ${(alert.severity || 'info').toLowerCase()}`}>
+                            {alert.severity}
+                        </span>
+                        </td>
+                        <td>
+                        <strong>{alert.title}</strong>
+                        </td>
+                        <td style={{ fontFamily: 'monospace' }}>
+                        {alert.device_code || alert.device_name || `Device #${alert.device_id}`}
+                        </td>
+                        <td>{formatRelativeTime(alert.created_at)}</td>
+                        <td>
+                        <span className={`status-pill ${alert.status === 'Resolved' ? 'online' : 'offline'}`}>
+                            ● {alert.status}
+                        </span>
+                        </td>
+                        <td style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        {alert.status === 'Open' ? (
+                            <button
+                            className="table-action-btn"
+                            disabled={resolvingId === alert.id}
+                            onClick={() => handleResolveAlert(alert.id)}
+                            >
+                            {resolvingId === alert.id ? 'Saving...' : 'Resolve'}
+                            </button>
+                        ) : (
+                            <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Done</span>
+                        )}
+                        <button
+                            className="table-action-btn"
+                            style={{ color: '#dc2626' }}
+                            onClick={() => handleDeleteAlert(alert.id)}
+                        >
+                            Delete
+                        </button>
+                        </td>
+                    </tr>
+                    ))
+                )}
                 </tbody>
             </table>
             </div>
